@@ -1,42 +1,296 @@
-Investigate and fix the YouTube Live embedding restriction using the existing YouTube OAuth integration.
+## 1. Existing APIs Requiring Profile / Member Field Extensions (Birthday & Anniversary Reminders)
 
-Context:
-- YouTube OAuth is already configured and connected.
-- MeraSaath backend already creates YouTube Live broadcasts.
-- Live streaming works successfully.
-- However, the MeraSaath Live video `01kpKyYKMx4` shows "Embedding disabled" even when opened directly through:
-  https://www.youtube.com/embed/01kpKyYKMx4
-- Another public channel's Live stream works through embedding.
-- Do not create a new OAuth integration or ask for OAuth reconnection.
+The mobile app already calls these existing endpoints ([profileApi.ts](file:///d:/project1/ContentStream/src/features/profile/api/profileApi.ts), [groupsApi.ts](file:///d:/project1/ContentStream/src/features/groups/api/groupsApi.ts)) and normalizes them in [apiHelpers.ts](file:///d:/project1/ContentStream/src/services/api/apiHelpers.ts) and [groupNormalizers.ts](file:///d:/project1/ContentStream/src/features/groups/utils/groupNormalizers.ts).
 
-Tasks:
+### A. `GET /users/me` and `PATCH /users/me`
+- **PATCH Request Payload** (extending existing user profile updates):
+```json
+{
+  "dateOfBirth": "1994-06-15",
+  "anniversaryDate": "2018-11-20",
+  "showBirthday": true,
+  "showAnniversary": true,
+  "hideBirthYear": false,
+  "hideAnniversaryYear": false,
+  "birthdayVisibility": "group_members",
+  "anniversaryVisibility": "group_members",
+  "allowWishes": true,
+  "privacyShowEmail": false
+}
+```
+> Accepted visibility enum values: `"public" | "group_members" | "admins_only" | "private"`.
 
-1. Inspect the existing YouTube OAuth token handling and identify the authenticated YouTube channel ID.
-2. Using the existing authenticated OAuth client, retrieve the MeraSaath video and broadcast details.
-3. Check:
-   - `status.embeddable`
-   - `contentDetails.enableEmbed`
-   - `contentDetails.recordFromStart`
-   - `contentDetails.enableDvr`
-   - `status.privacyStatus`
-   - Broadcast channel ID and authenticated channel ID.
-4. Inspect the existing `liveBroadcasts.insert` implementation.
-5. Ensure new broadcasts request:
-   `contentDetails.enableEmbed = true`
-6. Capture and log sanitized YouTube API errors, especially `invalidEmbedSetting`.
-7. After creating each broadcast, call `liveBroadcasts.list` and verify the actual `contentDetails.enableEmbed` value.
-8. If an existing broadcast has embedding disabled, investigate whether `liveBroadcasts.update` can enable it. Preserve all existing `contentDetails` and monitor stream configuration.
-9. Verify the recorded replay separately using `videos.list`.
-10. Identify why YouTube is rejecting or disabling embedding. Do not assume the request succeeded just because `enableEmbed: true` was sent.
+- **Response (`200 OK`)**:
+```json
+{
+  "success": true,
+  "data": {
+    "id": "usr_123",
+    "fullName": "Aarav Sharma",
+    "email": "aarav@example.com",
+    "avatarUrl": "https://cdn.example.com/avatars/usr_123.jpg",
+    "dateOfBirth": "1994-06-15",
+    "birthday": "1994-06-15",
+    "anniversaryDate": "2018-11-20",
+    "showBirthday": true,
+    "showAnniversary": true,
+    "hideBirthYear": false,
+    "hideAnniversaryYear": false,
+    "birthdayVisibility": "group_members",
+    "anniversaryVisibility": "group_members",
+    "allowWishes": true,
+    "privacyShowEmail": false
+  }
+}
+```
 
-Important:
-- Never expose OAuth access tokens, refresh tokens, client secrets, or credentials in logs.
-- Do not modify unrelated streaming functionality.
-- Do not replace the existing OAuth integration.
-- Do not claim the issue is fixed unless actual YouTube API responses and IFrame playback are verified.
+### B. `GET /groups/:groupId/members` (and `GET /groups/:groupId` if returning `members[]`)
+- **Request**: No body (Bearer token identifies viewer).
+- **Response (`200 OK`)**: Each member item should expose the member's celebration dates & privacy flags (server should omit `dateOfBirth`/`anniversaryDate` when hidden from the viewer, and mobile also enforces privacy client-side):
+```json
+{
+  "success": true,
+  "data": {
+    "members": [
+      {
+        "id": "mem_1",
+        "groupId": "grp_1",
+        "userId": "usr_123",
+        "fullName": "Aarav Sharma",
+        "email": "aarav@example.com",
+        "avatarUrl": "https://cdn.example.com/avatars/usr_123.jpg",
+        "role": "member",
+        "roleName": "Member",
+        "aboutMe": "Community volunteer",
+        "profession": "Engineer",
+        "communityRole": "Member",
+        "city": "Pune",
+        "country": "India",
+        "dateOfBirth": "1994-06-15",
+        "birthday": "1994-06-15",
+        "anniversaryDate": "2018-11-20",
+        "showBirthday": true,
+        "showAnniversary": true,
+        "hideBirthYear": true,
+        "hideAnniversaryYear": false,
+        "birthdayVisibility": "group_members",
+        "anniversaryVisibility": "group_members",
+        "allowWishes": true,
+        "privacyShowEmail": false
+      }
+    ]
+  }
+}
+```
 
-Deliver:
-- Actual root cause.
-- Files changed.
-- API response before and after the fix.
-- Test results for a newly created Public Live broadcast and its replay.
+*(Note: Sending wishes already reuses existing `POST /groups/:groupId/chat/messages` with `{ content, messageType: "text" }` and `POST /groups/:groupId/posts` with `{ title, body }`.)*
+
+---
+
+## 2. Optional Dedicated Celebrations Endpoint (Already Supported by [celebrationsApi.ts](file:///d:/project1/ContentStream/src/features/celebrations/api/celebrationsApi.ts))
+
+If you prefer a pre-filtered server endpoint instead of relying on `/groups/:groupId/members`:
+
+### `GET /groups/:groupId/celebrations`
+- **Response (`200 OK`)**:
+```json
+{
+  "success": true,
+  "data": {
+    "celebrations": [
+      {
+        "userId": "usr_123",
+        "groupId": "grp_1",
+        "groupName": "Alpha Community",
+        "fullName": "Aarav Sharma",
+        "avatarUrl": "https://cdn.example.com/avatars/usr_123.jpg",
+        "role": "member",
+        "roleName": "Member",
+        "celebrationType": "birthday",
+        "date": "1994-06-15",
+        "showBirthday": true,
+        "hideBirthYear": true,
+        "birthdayVisibility": "group_members",
+        "allowWishes": true,
+        "privacyShowEmail": false,
+        "canViewDetails": true,
+        "aboutMe": "Community volunteer",
+        "profession": "Engineer",
+        "city": "Pune",
+        "country": "India"
+      }
+    ]
+  }
+}
+```
+
+---
+
+## 3. Community Announcements Board APIs (Consumed by [announcementsApi.ts](file:///d:/project1/ContentStream/src/features/announcements/api/announcementsApi.ts))
+
+Currently the mobile app falls back to `/groups/:groupId/posts` + `/groups/:groupId/pins` when these return `404`/`405`/`501`. Deploying these endpoints upgrades priority, expiry, server read receipts, and reader statistics cleanly:
+
+### A. List Group Announcements — `GET /groups/:groupId/announcements`
+- **Query Params**: `?page=1&limit=20&includeExpired=true`
+- **Response (`200 OK`)**:
+```json
+{
+  "success": true,
+  "data": {
+    "items": [
+      {
+        "id": "ann_1",
+        "groupId": "grp_1",
+        "groupName": "Alpha Community",
+        "title": "Water Maintenance Notice",
+        "description": "Supply will be paused from 2 PM to 4 PM.",
+        "priority": "urgent",
+        "isPinned": true,
+        "pinnedAt": "2026-12-29T06:00:00.000Z",
+        "expiresAt": "2026-12-30T18:00:00.000Z",
+        "isRead": false,
+        "readAt": null,
+        "readCount": 14,
+        "totalMembers": 50,
+        "attachments": [
+          {
+            "id": "att_1",
+            "type": "image",
+            "title": "notice.jpg",
+            "url": "/uploads/notice.jpg",
+            "fileName": "notice.jpg",
+            "mimeType": "image/jpeg",
+            "fileSize": 102400
+          }
+        ],
+        "links": [
+          { "title": "Schedule PDF", "url": "https://example.com/schedule" }
+        ],
+        "authorId": "usr_admin",
+        "authorName": "Group Admin",
+        "authorAvatarUrl": "/uploads/admin.jpg",
+        "createdAt": "2026-12-29T05:30:00.000Z",
+        "updatedAt": "2026-12-29T05:30:00.000Z"
+      }
+    ],
+    "meta": {
+      "page": 1,
+      "limit": 20,
+      "total": 1,
+      "totalPages": 1,
+      "hasNextPage": false
+    }
+  }
+}
+```
+> `priority` enum: `"normal" | "important" | "urgent"`. `expiresAt`: ISO timestamp or `null`.
+
+### B. Announcement Detail — `GET /groups/:groupId/announcements/:announcementId`
+- **Response (`200 OK`)**: `{ "success": true, "data": { ...singleAnnouncementObject } }`
+
+### C. Create Announcement — `POST /groups/:groupId/announcements`
+*(Authorized roles: group owner / authorized group admin / official)*
+- **Request Payload**:
+```json
+{
+  "title": "Water Maintenance Notice",
+  "description": "Supply will be paused from 2 PM to 4 PM.",
+  "priority": "urgent",
+  "expiresAt": "2026-12-30T18:00:00.000Z",
+  "isPinned": true,
+  "attachments": [],
+  "links": [
+    { "title": "More Info", "url": "https://example.com/info" }
+  ]
+}
+```
+- **Response (`201 Created` / `200 OK`)**: `{ "success": true, "data": { ...createdAnnouncementObject } }`
+
+### D. Update Announcement — `PATCH /groups/:groupId/announcements/:announcementId`
+- **Request Payload** (partial update):
+```json
+{
+  "title": "Updated Notice Title",
+  "description": "Updated description",
+  "priority": "important",
+  "expiresAt": "2026-12-31T18:00:00.000Z",
+  "isPinned": false,
+  "attachments": [],
+  "links": []
+}
+```
+- **Response (`200 OK`)**: `{ "success": true, "data": { ...updatedAnnouncementObject } }`
+
+### E. Delete Announcement — `DELETE /groups/:groupId/announcements/:announcementId`
+- **Response (`200 OK` / `204`)**: `{ "success": true, "message": "Announcement deleted." }`
+
+### F. Pin / Unpin Announcement — `PATCH /groups/:groupId/announcements/:announcementId/pin`
+- **Request Payload**:
+```json
+{ "isPinned": true }
+```
+- **Response (`200 OK`)**: `{ "success": true, "data": { ...updatedAnnouncementObject } }`
+
+### G. Mark Announcement as Read — `POST /groups/:groupId/announcements/:announcementId/read` (or `PATCH`)
+- **Request Payload**: `{}`
+- **Response (`200 OK`)**:
+```json
+{
+  "success": true,
+  "data": {
+    "readAt": "2026-12-29T07:15:00.000Z"
+  }
+}
+```
+
+### H. Read Statistics & Reader List — `GET /groups/:groupId/announcements/:announcementId/stats` (also accepts `/reads` or `/read-stats`)
+- **Response (`200 OK`)**:
+```json
+{
+  "success": true,
+  "data": {
+    "readCount": 14,
+    "totalMembers": 50,
+    "unreadCount": 36,
+    "readers": [
+      {
+        "userId": "usr_123",
+        "fullName": "Aarav Sharma",
+        "avatarUrl": "/uploads/usr_123.jpg",
+        "role": "member",
+        "readAt": "2026-12-29T07:15:00.000Z"
+      }
+    ]
+  }
+}
+```
+
+---
+
+## 4. Notification Payloads (Handled by [notificationsService.ts](file:///d:/project1/ContentStream/src/features/notifications/services/notificationsService.ts) & [pushNotificationUtils.ts](file:///d:/project1/ContentStream/src/features/notifications/utils/pushNotificationUtils.ts))
+
+Notifications emitted via existing push / notification endpoints should include `type` and `data` for deep-link navigation:
+
+- **Announcement Notification** (`type`: `"group_announcement"` | `"announcement"` | `"announcement_created"` | `"announcement_urgent"` | `"community_announcement"`):
+```json
+{
+  "type": "group_announcement",
+  "data": {
+    "groupId": "grp_1",
+    "groupName": "Alpha Community",
+    "announcementId": "ann_1"
+  }
+}
+```
+- **Birthday / Anniversary Notification** (`type`: `"member_birthday"` | `"birthday_reminder"` | `"group_birthday"` | `"birthday"` | `"member_anniversary"` | `"anniversary_reminder"` | `"group_anniversary"` | `"anniversary"`):
+```json
+{
+  "type": "member_birthday",
+  "data": {
+    "groupId": "grp_1",
+    "groupName": "Alpha Community",
+    "memberId": "usr_123",
+    "celebrationType": "birthday"
+  }
+}
+```
