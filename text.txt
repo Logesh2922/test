@@ -1,493 +1,462 @@
-## Module 1: Family Group & Relationship Hierarchy
-Source: [familyApi.ts](file:///d:/project1/ContentStream/src/features/family/api/familyApi.ts), [groupsApi.ts](file:///d:/project1/ContentStream/src/features/groups/api/groupsApi.ts#L453-L500), [groupNormalizers.ts](file:///d:/project1/ContentStream/src/features/groups/utils/groupNormalizers.ts#L998-L1017)
+1. App-Level Referral & Rewards System *(Referral-Code-Only)*
 
-### 1.1 Create Family Group (Ensure `FAMILY` type support on existing Group API)
-* **Endpoint:** `POST /groups`
-* **Request Payload:**
-  ```json
-  {
-    "name": "Sharma Family",
-    "description": "Our family circle",
-    "groupTypeId": "FAMILY",
-    "groupType": "FAMILY",
-    "joinPolicy": "REQUEST_APPROVAL"
-  }
-  ```
-* **Response (`201 Created`):** Returns the group object with `"groupType": "FAMILY"` and `"groupTypeName": "Family Group"`.
-* **Supporting Member/Profile Requirement:** `GET /groups/:groupId/members` and `GET /users/me` / `PATCH /users/me` should accept & return `"gender": "male" | "female" | "other" | "prefer_not_to_say"` for gender-validated relationship options.
 
-### 1.2 List Family Relationships in a Group
-* **Endpoint:** `GET /groups/:groupId/relationships`
-  *(Client also checks `/family-relationships` and `/family` if primary is absent.)*
-* **Request Body:** None
+
+### 1.1 Get My Referral Code & Overview
+* **Endpoint:** `GET /referrals/me`
+* **Request Payload:** None
 * **Response (`200 OK`):**
-  ```json
-  {
-    "success": true,
-    "message": "Family relationships fetched successfully.",
-    "data": [
+```json
+{
+  "success": true,
+  "message": "Referral overview fetched successfully.",
+  "data": {
+    "referralCode": "ARUL2027",
+    "totalReferrals": 5,
+    "successfulReferrals": 3,
+    "pendingReferrals": 2,
+    "earnedRewardPoints": 300,
+    "eligibilityRules": [
+      "New user successfully registers with your referral code.",
+      "New user completes email/account verification.",
+      "New user joins at least one MeraSaath community."
+    ]
+  }
+}
+```
+*(No `referralLink` is needed; the mobile app copies and shares only `referralCode`.)*
+
+### 1.2 Validate Referral Code (Registration)
+* **Endpoint:** `POST /referrals/validate` *(Public / Optional Auth)*
+* **Request Payload:**
+```json
+{
+  "referralCode": "ARUL2027"
+}
+```
+* **Response (`200 OK`):**
+```json
+{
+  "success": true,
+  "message": "Referral code applied.",
+  "data": {
+    "valid": true,
+    "code": "ARUL2027",
+    "referrerName": "Arul Mani",
+    "message": "Referral code applied."
+  }
+}
+```
+
+### 1.3 Registration Integration (`POST /auth/register` Extension)
+* **Endpoint:** `POST /auth/register` *(Existing route; needs `referralCode` added in `authValidators.ts` and `authController.ts`)*
+* **Request Payload:**
+```json
+{
+  "name": "Jane Doe",
+  "fullName": "Jane Doe",
+  "email": "jane@example.com",
+  "password": "********",
+  "confirmPassword": "********",
+  "phoneNumber": "+919876543210",
+  "role": "user",
+  "agreeToTerms": true,
+  "referralCode": "ARUL2027"
+}
+```
+* **Response (`201 Created`):** Standard registration response returning the created user in `data`.
+
+### 1.4 List My Referrals & Progress
+* **Endpoint:** `GET /referrals/my-referrals`
+* **Request Payload:** None
+* **Response (`200 OK`):**
+```json
+{
+  "success": true,
+  "data": {
+    "items": [
       {
-        "id": "rel-uuid-1",
-        "groupId": "group-uuid-1",
-        "userId": "member-user-uuid",
-        "targetUserId": "creator-user-uuid",
-        "relationship": "wife",
-        "reverseRelationship": "husband",
-        "userGender": "female",
-        "targetGender": "male",
-        "motherName": "Lakshmi Devi",
-        "motherUserId": "mother-user-uuid",
-        "fatherName": "Ramesh Kumar",
-        "fatherUserId": null,
-        "createdAt": "2026-12-31T08:00:00.000Z",
-        "updatedAt": "2026-12-31T08:00:00.000Z"
+        "id": "ref-uuid-1",
+        "referredUserId": "usr-uuid-2",
+        "referredUserName": "Priya Nair",
+        "referredEmail": "priya@example.com",
+        "registeredAt": "2027-01-01T09:00:00.000Z",
+        "verificationCompleted": true,
+        "communityJoined": true,
+        "communityName": "St. Mary Church",
+        "communityJoinedAt": "2027-01-01T09:15:00.000Z",
+        "progressStage": "reward_credited",
+        "rewardStatus": "credited",
+        "rewardPoints": 100,
+        "createdAt": "2027-01-01T09:00:00.000Z"
       }
     ]
   }
-  ```
+}
+```
+*(`progressStage`: `registration_pending | registered | verification_pending | verification_completed | community_joining_pending | eligible | reward_credited`; `rewardStatus`: `pending | eligible | credited | not_eligible | rejected`.)*
 
-### 1.3 Add Family Relationship
-* **Endpoint:** `POST /groups/:groupId/relationships`
-* **Request Payload** ([familyApi.ts](file:///d:/project1/ContentStream/src/features/family/api/familyApi.ts#L105-L117)):
-  ```json
-  {
-    "groupId": "group-uuid-1",
-    "userId": "member-user-uuid",
-    "targetUserId": "creator-user-uuid",
-    "relationship": "son",
-    "reverseRelationship": "father",
-    "userGender": "male",
-    "targetGender": "male",
-    "motherName": "Priya Sharma",
-    "motherUserId": "mother-user-uuid",
-    "fatherName": "Aravind Sharma",
-    "fatherUserId": "creator-user-uuid"
-  }
-  ```
-  *Allowed `relationship` values:* `"husband" | "wife" | "son" | "daughter" | "father" | "mother" | "brother" | "sister"`
-* **Response (`201 Created` / `200 OK`):**
-  ```json
-  {
-    "success": true,
-    "message": "Family relationship saved successfully.",
-    "data": {
-      "id": "rel-uuid-1",
-      "groupId": "group-uuid-1",
-      "userId": "member-user-uuid",
-      "targetUserId": "creator-user-uuid",
-      "relationship": "son",
-      "reverseRelationship": "father",
-      "userGender": "male",
-      "targetGender": "male",
-      "motherName": "Priya Sharma",
-      "motherUserId": "mother-user-uuid",
-      "fatherName": "Aravind Sharma",
-      "fatherUserId": "creator-user-uuid",
-      "createdAt": "2026-12-31T08:00:00.000Z",
-      "updatedAt": "2026-12-31T08:00:00.000Z"
-    }
-  }
-  ```
-
-### 1.4 Update Family Relationship
-* **Endpoint:** `PATCH /groups/:groupId/relationships/:relationshipId`
-* **Request & Response:** Same payload and response format as `1.3`.
-
-### 1.5 Delete Family Relationship
-* **Endpoint:** `DELETE /groups/:groupId/relationships/:relationshipId`
-* **Request Body:** None
+### 1.5 Get My Reward Balance & History
+* **Endpoint:** `GET /referrals/rewards`
+* **Request Payload:** None
 * **Response (`200 OK`):**
-  ```json
-  {
-    "success": true,
-    "message": "Family relationship deleted successfully."
+```json
+{
+  "success": true,
+  "data": {
+    "summary": {
+      "availablePoints": 250,
+      "pendingPoints": 100,
+      "totalEarnedPoints": 300,
+      "redeemedPoints": 50
+    },
+    "transactions": [
+      {
+        "id": "tx-uuid-1",
+        "type": "credit",
+        "title": "Referral Bonus - Priya Nair",
+        "description": "Completed verification and joined St. Mary Church",
+        "points": 100,
+        "status": "credited",
+        "referenceId": "ref-uuid-1",
+        "createdAt": "2027-01-01T09:20:00.000Z"
+      }
+    ]
   }
-  ```
+}
+```
+*(`type`: `credit | debit`; `status`: `pending | approved | credited | redeemed`.)*
 
 ---
 
-## Module 2: Manual Group Birthdays & Celebrations
-Source: [celebrationsApi.ts](file:///d:/project1/ContentStream/src/features/celebrations/api/celebrationsApi.ts), [profileApi.ts](file:///d:/project1/ContentStream/src/features/profile/api/profileApi.ts)
+## 2. Smart Member Onboarding
 
-### 2.1 List Manually Added Group Birthdays
-* **Endpoint:** `GET /groups/:groupId/birthdays`
-* **Request Body:** None
+*(None mounted in `groupRoutes.ts` yet.)*
+
+### 2.1 Get Onboarding Config & Member Progress
+* **Endpoint:** `GET /groups/:groupId/onboarding`
+* **Request Payload:** None
 * **Response (`200 OK`):**
-  ```json
-  {
-    "success": true,
-    "message": "Group birthdays fetched successfully.",
-    "data": [
-      {
-        "id": "bday-uuid-1",
-        "groupId": "group-uuid-1",
-        "userId": "user-uuid-2",
-        "fullName": "Arul Mani",
-        "avatarUrl": "/uploads/avatars/user2.jpg",
-        "role": "member",
-        "roleName": null,
-        "dateOfBirth": "1995-08-15",
-        "addedBy": "owner-user-uuid",
-        "createdAt": "2026-12-31T08:00:00.000Z",
-        "updatedAt": "2026-12-31T08:00:00.000Z"
-      }
-    ]
-  }
-  ```
-
-### 2.2 Add Group Member Birthday *(Group Owner Only)*
-* **Endpoint:** `POST /groups/:groupId/birthdays`
-* **Request Payload:**
-  ```json
-  {
-    "userId": "user-uuid-2",
-    "dateOfBirth": "1995-08-15",
-    "birthday": "1995-08-15",
-    "isManual": true
-  }
-  ```
-* **Response (`201 Created`):**
-  ```json
-  {
-    "success": true,
-    "message": "Member birthday added successfully.",
-    "data": {
-      "id": "bday-uuid-1",
-      "groupId": "group-uuid-1",
-      "userId": "user-uuid-2",
-      "fullName": "Arul Mani",
-      "avatarUrl": "/uploads/avatars/user2.jpg",
-      "role": "member",
-      "roleName": null,
-      "dateOfBirth": "1995-08-15",
-      "addedBy": "owner-user-uuid",
-      "createdAt": "2026-12-31T08:00:00.000Z",
-      "updatedAt": "2026-12-31T08:00:00.000Z"
+```json
+{
+  "success": true,
+  "data": {
+    "config": {
+      "welcomeTitle": "Welcome to St. Mary Church!",
+      "welcomeMessage": "Please review the community guidelines and introduce yourself.",
+      "requireRulesAcknowledgement": true,
+      "rules": [
+        { "id": "rule-1", "title": "Be Respectful", "text": "Keep discussions kind.", "required": true }
+      ]
+    },
+    "progress": {
+      "status": "in_progress",
+      "completedSteps": ["welcome"],
+      "rulesAcknowledged": false,
+      "rulesAcknowledgedAt": null,
+      "introPosted": false,
+      "completedAt": null,
+      "shouldPrompt": true
     }
   }
-  ```
+}
+```
 
-### 2.3 Update Group Member Birthday *(Group Owner Only)*
-* **Endpoint:** `PATCH /groups/:groupId/members/:userId/birthday` *(or `PATCH /groups/:groupId/birthdays/:birthdayId`)*
+### 2.2 Acknowledge Group Rules
+* **Endpoint:** `POST /groups/:groupId/onboarding/acknowledge-rules`
+* **Request Payload:** `{}`
+* **Response (`200 OK`):** `{ "success": true, "data": { "rulesAcknowledged": true, "rulesAcknowledgedAt": "2027-01-02T10:00:00.000Z" } }`
+
+### 2.3 Save Onboarding Step Progress
+* **Endpoint:** `POST /groups/:groupId/onboarding/progress`
+* **Request Payload:** `{ "step": "welcome", "completed": true }` *(`step`: `welcome | rules | resources | introduction`)*
+* **Response (`200 OK`):** Updated `progress` object in `data`.
+
+### 2.4 Complete Group Onboarding
+* **Endpoint:** `POST /groups/:groupId/onboarding/complete`
+* **Request Payload:** `{ "rulesAcknowledged": true }`
+* **Response (`200 OK`):** Updated `progress` object with `"status": "completed"`, `"shouldPrompt": false`.
+
+### 2.5 Update Onboarding Config (Group Owner / Admin)
+* **Endpoint:** `PUT /groups/:groupId/onboarding/config`
 * **Request Payload:**
-  ```json
-  {
-    "dateOfBirth": "1995-08-16",
-    "birthday": "1995-08-16",
-    "isManual": true
-  }
-  ```
-* **Response (`200 OK`):** Updated birthday object wrapped in `{ "success": true, "data": { ... } }`.
-
-### 2.4 Delete Group Member Birthday *(Group Owner Only)*
-* **Endpoint:** `DELETE /groups/:groupId/birthdays/:birthdayId` *(fallback: `DELETE /groups/:groupId/members/:userId/birthday`)*
-* **Request Body:** None
-* **Response (`200 OK`):**
-  ```json
-  {
-    "success": true,
-    "message": "Member birthday deleted successfully."
-  }
-  ```
-
-### 2.5 Consolidated Celebrations & Profile Dates *(Optional / Profile Sync)*
-* **Endpoints:**
-  - `GET /users/me/celebrations`
-  - `GET /groups/:groupId/celebrations`
-  - Existing profile/members: `GET /users/me`, `PATCH /users/me`, `GET /groups/:groupId/members` returning `dateOfBirth`, `anniversaryDate`, `showBirthday`, `showAnniversary`, `hideBirthYear`, `hideAnniversaryYear`, `birthdayVisibility`, `anniversaryVisibility`.
-* **Response (`200 OK` for `/users/me/celebrations` & `/groups/:groupId/celebrations`):**
-  ```json
-  {
-    "success": true,
-    "data": [
-      {
-        "id": "group-uuid-1:user-uuid-2:birthday",
-        "groupId": "group-uuid-1",
-        "groupName": "Sharma Family",
-        "userId": "user-uuid-2",
-        "fullName": "Arul Mani",
-        "avatarUrl": "/uploads/avatars/user2.jpg",
-        "celebrationType": "birthday",
-        "date": "1995-08-15",
-        "isManual": true,
-        "canViewDetails": true
-      }
-    ]
-  }
-  ```
-  *(Note: Include `"isManual": true` for manually added birthdays while automatic profile birthday display is paused.)*
+```json
+{
+  "welcomeTitle": "Welcome to St. Mary Church!",
+  "welcomeMessage": "Glad you joined us.",
+  "requireRulesAcknowledgement": true,
+  "rules": [
+    { "id": "rule-1", "title": "Be Respectful", "text": "Treat all members kindly.", "required": true }
+  ]
+}
+```
+* **Response (`200 OK`):** `{ "success": true, "data": { ...config } }`
 
 ---
 
-## Module 3: Community Polls & Voting
-Source: [pollsApi.ts](file:///d:/project1/ContentStream/src/features/polls/api/pollsApi.ts), [polls.types.ts](file:///d:/project1/ContentStream/src/features/polls/types/polls.types.ts)
+## 3. Community Polls & Voting
+
+*(None mounted in `groupRoutes.ts` yet.)*
 
 ### 3.1 List Group Polls
-* **Endpoint:** `GET /groups/:groupId/polls?page=1&limit=20&status=active`
-  *Optional `status`:* `"active" | "upcoming" | "completed"`
-* **Request Body:** None
+* **Endpoint:** `GET /groups/:groupId/polls?page=1&limit=20&status=active` (`status`: `active | upcoming | completed`)
+* **Request Payload:** None
 * **Response (`200 OK`):**
-  ```json
-  {
-    "success": true,
-    "message": "Polls fetched successfully.",
-    "data": {
-      "items": [
-        {
-          "id": "poll-uuid-1",
-          "groupId": "group-uuid-1",
-          "groupName": "Community Music Club",
-          "question": "Which day works best for rehearsal?",
-          "description": "Vote before Friday",
-          "choiceMode": "single",
-          "maxSelections": 1,
-          "visibilityMode": "public",
-          "isAnonymous": false,
-          "eligibilityScope": "all_members",
-          "eligibleRoles": [],
-          "startsAt": "2026-12-30T10:00:00.000Z",
-          "endsAt": "2027-01-05T18:00:00.000Z",
-          "closedAt": null,
-          "isClosed": false,
-          "status": "active",
-          "totalVotes": 14,
-          "totalVoters": 14,
-          "hasVoted": false,
-          "mySelectedOptionIds": [],
-          "isEligibleToVote": true,
-          "eligibilityReason": null,
-          "canEdit": true,
-          "canClose": true,
-          "canDelete": true,
-          "creatorId": "user-uuid-1",
-          "creatorName": "Arul Mani",
-          "creatorAvatarUrl": "/uploads/avatars/user1.jpg",
-          "options": [
-            {
-              "id": "opt-uuid-1",
-              "text": "Saturday Morning",
-              "orderIndex": 0,
-              "voteCount": 10,
-              "percentage": 71.4,
-              "voters": []
-            },
-            {
-              "id": "opt-uuid-2",
-              "text": "Sunday Evening",
-              "orderIndex": 1,
-              "voteCount": 4,
-              "percentage": 28.6,
-              "voters": []
-            }
-          ],
-          "createdAt": "2026-12-30T09:00:00.000Z",
-          "updatedAt": "2026-12-30T09:00:00.000Z"
-        }
+```json
+{
+  "success": true,
+  "message": "Polls fetched successfully.",
+  "data": [
+    {
+      "id": "poll-uuid-1",
+      "groupId": "group-uuid-1",
+      "question": "Which day works best for the rehearsal?",
+      "description": "Optional context",
+      "choiceMode": "single",
+      "maxSelections": 1,
+      "isAnonymous": true,
+      "visibilityMode": "anonymous",
+      "eligibilityScope": "all_members",
+      "eligibleRoles": [],
+      "startsAt": "2026-12-30T10:00:00.000Z",
+      "endsAt": "2027-01-05T18:00:00.000Z",
+      "closedAt": null,
+      "isClosed": false,
+      "status": "active",
+      "totalVotes": 14,
+      "totalVoters": 14,
+      "hasVoted": true,
+      "mySelectedOptionIds": ["opt-uuid-1"],
+      "isEligibleToVote": true,
+      "eligibilityReason": null,
+      "creatorId": "user-uuid",
+      "creatorName": "Arul Mani",
+      "options": [
+        { "id": "opt-uuid-1", "text": "Saturday Morning", "orderIndex": 0, "voteCount": 10, "percentage": 71.4, "voters": [] },
+        { "id": "opt-uuid-2", "text": "Sunday Evening", "orderIndex": 1, "voteCount": 4, "percentage": 28.6, "voters": [] }
       ],
-      "meta": {
-        "page": 1,
-        "limit": 20,
-        "total": 1,
-        "totalPages": 1
-      }
+      "createdAt": "2026-12-30T08:00:00.000Z",
+      "updatedAt": "2026-12-30T08:00:00.000Z"
     }
-  }
-  ```
+  ],
+  "meta": { "currentPage": 1, "itemsPerPage": 20, "totalItems": 1, "totalPages": 1, "hasNextPage": false }
+}
+```
 
-### 3.2 Get Poll Detail / Live Results
-* **Endpoints:**
-  - `GET /groups/:groupId/polls/:pollId`
-  - `GET /groups/:groupId/polls/:pollId/results`
-* **Response (`200 OK`):** `{ "success": true, "data": { /* single Poll object matching 3.1 */ } }`
+### 3.2 Poll Detail & Live Results
+* **Endpoints:** `GET /groups/:groupId/polls/:pollId` and `GET /groups/:groupId/polls/:pollId/results`
+* **Response (`200 OK`):** Single poll object (include `options[].voters` only when `isAnonymous === false`).
 
 ### 3.3 Create Poll
 * **Endpoint:** `POST /groups/:groupId/polls`
-* **Request Payload** ([pollsApi.ts](file:///d:/project1/ContentStream/src/features/polls/api/pollsApi.ts#L103-L152)):
-  ```json
-  {
-    "question": "Which day works best for rehearsal?",
-    "description": "Vote before Friday",
-    "options": [
-      { "text": "Saturday Morning", "orderIndex": 0 },
-      { "text": "Sunday Evening", "orderIndex": 1 }
-    ],
-    "choiceMode": "single",
-    "allowMultiple": false,
-    "maxSelections": 1,
-    "isAnonymous": false,
-    "visibilityMode": "public",
-    "eligibilityScope": "all_members",
-    "eligibleRoles": [],
-    "startsAt": "2026-12-31T08:00:00.000Z",
-    "endsAt": "2027-01-05T18:00:00.000Z"
-  }
-  ```
-* **Response (`201 Created`):** `{ "success": true, "message": "Poll created successfully.", "data": { /* Poll object */ } }`
-
-### 3.4 Edit Poll
-* **Endpoint:** `PATCH /groups/:groupId/polls/:pollId`
-* **Request Payload:** Partial fields from `3.3` (`question`, `description`, `options`, `choiceMode`, `maxSelections`, `isAnonymous`, `eligibilityScope`, `eligibleRoles`, `startsAt`, `endsAt`).
-* **Response (`200 OK`):** `{ "success": true, "data": { /* updated Poll object */ } }`
-
-### 3.5 Close Poll
-* **Endpoint:** `POST /groups/:groupId/polls/:pollId/close`
-* **Request Body:** `{}`
-* **Response (`200 OK`):** `{ "success": true, "data": { /* Poll object with isClosed: true, status: "completed", closedAt */ } }`
-
-### 3.6 Delete Poll
-* **Endpoint:** `DELETE /groups/:groupId/polls/:pollId`
-* **Request Body:** None
-* **Response (`200 OK`):** `{ "success": true, "message": "Poll deleted successfully." }`
-
-### 3.7 Cast Vote
-* **Endpoint:** `POST /groups/:groupId/polls/:pollId/vote`
 * **Request Payload:**
-  ```json
-  {
-    "optionIds": ["opt-uuid-1"],
-    "selectedOptionIds": ["opt-uuid-1"],
-    "optionId": "opt-uuid-1"
-  }
-  ```
-* **Response (`200 OK`):** `{ "success": true, "message": "Vote recorded successfully.", "data": { /* updated Poll object with updated counts, hasVoted: true, mySelectedOptionIds */ } }`
+```json
+{
+  "question": "Which day works best?",
+  "description": "Optional instructions",
+  "options": [
+    { "text": "Saturday", "orderIndex": 0 },
+    { "text": "Sunday", "orderIndex": 1 }
+  ],
+  "choiceMode": "single",
+  "allowMultiple": false,
+  "maxSelections": 1,
+  "isAnonymous": false,
+  "visibilityMode": "public",
+  "eligibilityScope": "all_members",
+  "eligibleRoles": [],
+  "startsAt": null,
+  "endsAt": "2027-01-05T18:00:00.000Z"
+}
+```
+* **Response (`201 Created`):** Created poll object in `data`.
+
+### 3.4 Cast Vote / Update / Close / Delete
+* **Cast Vote:** `POST /groups/:groupId/polls/:pollId/vote` -> `{ "optionIds": ["opt-uuid-1"], "selectedOptionIds": ["opt-uuid-1"] }` -> returns updated poll (`409` if already voted).
+* **Update Poll:** `PATCH /groups/:groupId/polls/:pollId` -> `{ "question", "description", "endsAt", ... }` -> returns updated poll.
+* **Close Early:** `POST /groups/:groupId/polls/:pollId/close` -> `{}` -> returns closed poll.
+* **Delete Poll:** `DELETE /groups/:groupId/polls/:pollId` -> `{ "success": true }`.
 
 ---
 
-## Module 4: Community Announcements Board
-Source: [announcementsApi.ts](file:///d:/project1/ContentStream/src/features/announcements/api/announcementsApi.ts), [announcements.types.ts](file:///d:/project1/ContentStream/src/features/announcements/types/announcements.types.ts)
-*(Note: If `/announcements` returns `404`/`405`/`501`, the app currently falls back to `/groups/:groupId/posts` + `/groups/:groupId/pins`.)*
+## 4. Personal & Group Alarms / Reminders
 
-### 4.1 List Group Announcements
-* **Endpoint:** `GET /groups/:groupId/announcements?page=1&limit=20&includeExpired=true`
-* **Response (`200 OK`):**
-  ```json
-  {
-    "success": true,
-    "data": {
-      "items": [
-        {
-          "id": "ann-uuid-1",
-          "groupId": "group-uuid-1",
-          "groupName": "St. Mary Church",
-          "title": "Annual General Meeting",
-          "description": "Please join the main hall this Sunday at 10 AM.",
-          "priority": "urgent",
-          "isPinned": true,
-          "pinnedAt": "2026-12-30T09:00:00.000Z",
-          "expiresAt": "2027-01-10T23:59:59.000Z",
-          "isExpired": false,
-          "isRead": false,
-          "readAt": null,
-          "readCount": 12,
-          "totalMembers": 30,
-          "attachments": [],
-          "links": [{ "title": "Agenda PDF", "url": "https://example.com/agenda.pdf" }],
-          "authorId": "admin-uuid-1",
-          "authorName": "Pastor Sam",
-          "authorAvatarUrl": "/uploads/avatars/admin.jpg",
-          "createdAt": "2026-12-30T08:00:00.000Z",
-          "updatedAt": "2026-12-30T08:00:00.000Z"
-        }
-      ],
-      "meta": { "page": 1, "limit": 20, "total": 1, "totalPages": 1 }
+*(None mounted in `ContentStream-Backend` yet.)*
+
+### 4.1 Personal Reminders (`/users/me/reminders` or `/users/me/alarms`)
+* **List:** `GET /users/me/reminders` -> `{ "success": true, "data": [ ...reminderItems ] }`.
+* **Create:** `POST /users/me/reminders`
+  * **Payload:**
+    ```json
+    {
+      "title": "Doctor Appointment",
+      "description": "Bring lab reports",
+      "scheduledAt": "2027-01-03T03:30:00.000Z",
+      "repeatOption": "none",
+      "snoozeMinutes": 5,
+      "timezone": "Asia/Kolkata",
+      "isEnabled": true
     }
-  }
-  ```
+    ```
+  * **Response (`201 Created`):** Created reminder object in `data`.
+* **Update:** `PATCH /users/me/reminders/:reminderId` -> partial subset of `{ title, description, scheduledAt, repeatOption, snoozeMinutes, snoozeUntil, lastTriggeredAt, isEnabled, status, timezone }`.
+* **Delete:** `DELETE /users/me/reminders/:reminderId`.
 
-### 4.2 Announcement Detail, Create, Edit, Delete, Pin
-* **Get Detail:** `GET /groups/:groupId/announcements/:announcementId` → `{ "success": true, "data": { /* Announcement */ } }`
-* **Create:** `POST /groups/:groupId/announcements`
-  ```json
-  {
-    "title": "Annual General Meeting",
-    "description": "Please join the main hall this Sunday at 10 AM.",
-    "priority": "normal | important | urgent",
-    "expiresAt": "2027-01-10T23:59:59.000Z",
-    "isPinned": true,
-    "attachments": [],
-    "links": [{ "title": "Agenda", "url": "https://example.com/agenda.pdf" }]
-  }
-  ```
-* **Update:** `PATCH /groups/:groupId/announcements/:announcementId` (partial fields from Create)
-* **Delete:** `DELETE /groups/:groupId/announcements/:announcementId` → `{ "success": true }`
-* **Pin / Unpin:** `PATCH /groups/:groupId/announcements/:announcementId/pin`
-  ```json
-  { "isPinned": true }
-  ```
-
-### 4.3 Mark as Read & Read Statistics
-* **Mark as Read:** `POST /groups/:groupId/announcements/:announcementId/read` (body `{}`)
-  - **Response (`200 OK`):** `{ "success": true, "data": { "isRead": true, "readAt": "2026-12-31T08:05:00.000Z" } }`
-* **Read Stats (Admin/Officials):** `GET /groups/:groupId/announcements/:announcementId/reads` *(or `/stats` / `/read-stats`)*
-  - **Response (`200 OK`):**
+### 4.2 Group Reminders & Preferences (`/groups/:groupId/reminders*`)
+* **List:** `GET /groups/:groupId/reminders`
+  * **Response (`200 OK`):**
     ```json
     {
       "success": true,
-      "data": {
-        "readCount": 12,
-        "totalMembers": 30,
-        "unreadCount": 18,
-        "readers": [
-          {
-            "userId": "user-uuid-2",
-            "fullName": "Arul Mani",
-            "avatarUrl": "/uploads/avatars/user2.jpg",
-            "role": "member",
-            "readAt": "2026-12-31T08:05:00.000Z"
-          }
-        ]
-      }
+      "data": [
+        {
+          "id": "rem-uuid-1",
+          "groupId": "group-uuid-1",
+          "targetType": "activity",
+          "title": "Sunday Prayer",
+          "message": "Sanctuary Main Hall",
+          "remindAt": "2027-01-03T03:30:00.000Z",
+          "repeatOption": "weekly",
+          "timezone": "Asia/Kolkata",
+          "isEnabled": true,
+          "audience": "all_members",
+          "status": "scheduled",
+          "createdBy": "admin-user-uuid",
+          "creatorName": "Pastor Sam",
+          "dedupeKey": "group:g:group-uuid-1:sunday prayer:2027-01-03T03:30:00.000Z:weekly",
+          "createdAt": "2026-12-30T07:00:00.000Z"
+        }
+      ]
     }
     ```
+* **Create (Owner / Admin):** `POST /groups/:groupId/reminders`
+  * **Payload:**
+    ```json
+    {
+      "targetType": "activity",
+      "title": "Sunday Prayer",
+      "message": "Main sanctuary service starts at 9 AM",
+      "description": "Main sanctuary service starts at 9 AM",
+      "remindAt": "2027-01-03T03:30:00.000Z",
+      "scheduledAt": "2027-01-03T03:30:00.000Z",
+      "repeatOption": "weekly",
+      "snoozeMinutes": 5,
+      "timezone": "Asia/Kolkata",
+      "isEnabled": true,
+      "audience": "all_members"
+    }
+    ```
+* **Update (Owner / Admin):** `PATCH /groups/:groupId/reminders/:reminderId` -> partial subset of `{ title, message, description, remindAt, scheduledAt, repeatOption, snoozeMinutes, audience, isEnabled, status, timezone }`. *(Must allow editing even if an earlier reminder occurrence was already sent.)*
+* **Delete (Owner / Admin):** `DELETE /groups/:groupId/reminders/:reminderId`.
+* **Preferences:** `GET` & `PUT /groups/:groupId/reminders/preferences`.
 
 ---
 
-## Module 5: Personal & Group Alarms and Reminders
-Source: [remindersApi.ts](file:///d:/project1/ContentStream/src/features/reminders/api/remindersApi.ts), [groupCommunityApi.ts](file:///d:/project1/ContentStream/src/features/groups/api/groupCommunityApi.ts#L983-L1118)
+## 5. Celebrations & Manual Group Birthdays
 
-### 5.1 Personal Reminders
-* **List:** `GET /users/me/reminders` *(alias: `/users/me/alarms`)*
-* **Create:** `POST /users/me/reminders`
-  ```json
-  {
-    "title": "Morning Medication",
-    "description": "Take vitamins after breakfast",
-    "scheduledAt": "2027-01-01T02:30:00.000Z",
-    "remindAt": "2027-01-01T02:30:00.000Z",
-    "dateStr": "2027-01-01",
-    "timeStr": "08:00",
-    "repeatOption": "daily",
-    "snoozeMinutes": 5,
-    "timezone": "Asia/Kolkata",
-    "isEnabled": true
-  }
-  ```
-  *Allowed `repeatOption`:* `"none" | "daily" | "weekly" | "monthly" | "yearly"`
-* **Update / Snooze / Toggle / Mark Triggered:** `PATCH /users/me/reminders/:reminderId`
-  - Accepts partial fields above plus `snoozeUntil`, `lastTriggeredAt`, `status` (`"active" | "disabled" | "completed"`).
-* **Delete:** `DELETE /users/me/reminders/:reminderId` → `{ "success": true }`
-* **Response (`200 OK` / `201 Created`):** Single reminder (or `{ "items": [...] }` on List) inside `{ "success": true, "data": ... }`.
+*(None mounted in `ContentStream-Backend` yet.)*
 
-### 5.2 Group Reminders & Preferences
-* **List Group Reminders:** `GET /groups/:groupId/reminders`
-* **Create Group Reminder (Admin/Owner; also triggered by Yearly Birthday Reminder switch):** `POST /groups/:groupId/reminders`
-  ```json
-  {
-    "targetType": "activity",
-    "title": "Sunday Prayer",
-    "message": "Main sanctuary service starts at 9 AM",
-    "description": "Main sanctuary service starts at 9 AM",
-    "remindAt": "2027-01-03T03:30:00.000Z",
-    "scheduledAt": "2027-01-03T03:30:00.000Z",
-    "repeatOption": "weekly",
-    "snoozeMinutes": 5,
-    "timezone": "Asia/Kolkata",
-    "isEnabled": true,
-    "audience": "all_members"
-  }
-  ```
-* **Update Group Reminder:** `PATCH /groups/:groupId/reminders/:reminderId` (partial fields from Create plus `status`: `"scheduled" | "sent" | "disabled" | "paused" | "cancelled"`).
-* **Delete / Cancel Group Reminder:** `DELETE /groups/:groupId/reminders/:reminderId` → `{ "success": true }`
-* **Group Reminder Preferences:** `GET /groups/:groupId/reminders/preferences` and `PUT /groups/:groupId/reminders/preferences` (`eventRemindersEnabled`, `scheduledActivityRemindersEnabled`, `preventDuplicateReminders`).
+* **My Celebrations Across Groups:** `GET /users/me/celebrations` -> `{ "success": true, "data": { "celebrations": [...] } }`.
+* **Group Celebrations Feed:** `GET /groups/:groupId/celebrations` -> `{ "success": true, "data": { "celebrations": [...] } }`.
+* **List Manual Birthdays:** `GET /groups/:groupId/birthdays` -> `{ "success": true, "data": { "birthdays": [{ "id", "groupId", "userId", "fullName", "avatarUrl", "role", "dateOfBirth": "YYYY-MM-DD", "addedBy", "createdAt", "updatedAt" }] } }`.
+* **Add Manual Birthday (Group Owner):** `POST /groups/:groupId/birthdays`
+  * **Payload:** `{ "userId": "member-user-uuid", "dateOfBirth": "1995-04-18", "birthday": "1995-04-18", "isManual": true }`.
+* **Update Manual Birthday (Group Owner):** `PATCH /groups/:groupId/members/:userId/birthday` (or `PATCH /groups/:groupId/birthdays/:recordId`) -> `{ "dateOfBirth": "1995-04-18", "birthday": "1995-04-18", "isManual": true }`.
+* **Delete Manual Birthday (Group Owner):** `DELETE /groups/:groupId/birthdays/:recordId` (or `DELETE /groups/:groupId/members/:userId/birthday`).
 
 ---
+
+## 6. Group Announcements & Read Tracking
+
+*(Currently falls back to `/posts` + local read receipts.)*
+
+* `GET /groups/:groupId/announcements?page=1&limit=20&includeExpired=` -> `{ "success": true, "data": { "items": [...], "meta": {...} } }`
+* `GET /groups/:groupId/announcements/:announcementId`
+* `POST /groups/:groupId/announcements` -> `{ "title", "description", "priority", "expiresAt": null, "isPinned": false, "attachments"?: [], "links"?: [] }`
+* `PATCH /groups/:groupId/announcements/:announcementId`
+* `DELETE /groups/:groupId/announcements/:announcementId`
+* `PATCH /groups/:groupId/announcements/:announcementId/pin` -> `{ "isPinned": true }`
+* `POST /groups/:groupId/announcements/:announcementId/read` -> `{}` -> `{ "success": true, "data": { "readAt": "..." } }`
+* `GET /groups/:groupId/announcements/:announcementId/reads` -> `{ "success": true, "data": { "readCount", "totalMembers", "unreadCount", "readers": [...] } }`
+
+---
+
+## 7. Group Posts, Reactions, Events & Pins Extensions
+
+*(Basic `/posts`, `/events`, and `/comments` exist in `groupRoutes.ts`; these extensions do not.)*
+
+* **Post Detail & Comments Setting:**
+  * `GET /groups/:groupId/posts/:postId`
+  * `PATCH /groups/:groupId/posts/:postId/comments-setting` -> `{ "commentsDisabled": true, "allowComments": false }`
+* **Post Reactions:**
+  * `PUT /groups/:groupId/posts/:postId/reactions` -> `{ "reactionType": "love" }` (`like | dislike | love | celebrate | insightful | laugh | support`) -> `{ "postId", "myReaction", "reactionCounts", "totalReactions" }`
+  * `DELETE /groups/:groupId/posts/:postId/reactions` -> returns updated counts with `"myReaction": null`
+* **Scheduled Posts:**
+  * `GET /groups/:groupId/posts/scheduled?status=&page=1&limit=30`
+  * `PATCH /groups/:groupId/posts/:postId/schedule` -> `{ "scheduledAt", "title"?, "body"?, "attachments"?, "links"? }`
+  * `POST /groups/:groupId/posts/:postId/cancel-schedule` -> `{}`
+* **Pins:**
+  * `GET /groups/:groupId/pins`
+  * `POST /groups/:groupId/pins` -> `{ "itemType": "post", "targetId"?, "title", "summary"?, "url"?: null }`
+  * `DELETE /groups/:groupId/pins/:pinId`
+  * `PATCH /groups/:groupId/pins/reorder` -> `{ "pinIds": ["pin_2", "pin_1"] }`
+* **Events Extensions:**
+  * `GET /groups/:groupId/events/:eventId`
+  * `GET /groups/:groupId/events/:eventId/attendees?status=going`
+  * `PUT /groups/:groupId/events/:eventId/reminder` -> `{ "enabled": true, "minutesBefore": 60 }`
+
+---
+
+## 8. Group Albums & Viewing Preferences
+
+*(None mounted in `ContentStream-Backend` yet.)*
+
+* **Categories:** `GET / POST /groups/:groupId/album-categories`, `PATCH / DELETE /groups/:groupId/album-categories/:categoryId`
+* **Albums:** `GET / POST /groups/:groupId/albums`, `GET / PATCH / DELETE /groups/:groupId/albums/:albumId`
+* **Album Items:**
+  * `GET /groups/:groupId/albums/:albumId/items?page=1&limit=36&search=&tag=`
+  * `POST /groups/:groupId/albums/:albumId/items` -> `{ "contentId", "caption"?, "tags"?: [] }`
+  * `PATCH / DELETE /groups/:groupId/albums/:albumId/items/:itemId`
+* **Tags:** `GET /groups/:groupId/album-tags?albumId=`, `PUT /groups/:groupId/albums/:albumId/items/:itemId/tags` (`{ "tags": [...] }`)
+* **User Viewing Preferences:** `GET / PUT /users/me/album-preferences` (`{ "viewMode": "grid | masonry | detail | slideshow", "slideshowIntervalSeconds": 4 }`)
+
+---
+
+## 9. Connect Live (LiveKit Live Streaming & Calls)
+
+*(None mounted in `groupRoutes.ts` yet.)*
+
+* **Group Live Streams:**
+  * `POST /groups/:groupId/live-sessions` -> `{ "title", "description"?, "allowMemberAudioRequests": false }` -> `{ "session", "rtc": { "provider": "livekit", "serverUrl", "roomName", "token", "expiresAt" } }`
+  * `GET /groups/:groupId/live-sessions?status=live&page=1&limit=20`
+  * `POST /groups/:groupId/live-sessions/:sessionId/join` -> `{}`
+  * `POST /groups/:groupId/live-sessions/:sessionId/leave` -> `{}`
+  * `POST /groups/:groupId/live-sessions/:sessionId/end` -> `{}`
+* **1:1 & Group Calls:**
+  * `POST /groups/:groupId/calls` -> `{ "callScope": "direct | group", "mediaType": "video | audio", "targetUserIds": [...], "title"? }` -> `{ "call", "rtc" }`
+  * `GET /groups/:groupId/calls/:callId`
+  * `POST /groups/:groupId/calls/:callId/respond` -> `{ "action": "accept | reject" }`
+
+---
+
+## 10. YouTube Channel Subscriptions & Video Notes / Bookmarks
+
+*(Note: `/youtube/topics*` is already mounted in `youtubeRoutes.ts`; `/youtube/subscriptions*`, `/video-notes*`, and `/video-bookmarks*` are not.)*
+
+* **YouTube Channel Subscriptions:**
+  * `GET /youtube/subscriptions` *(and optional `?status=unsubscribed`)*
+  * `POST /youtube/subscriptions` -> `{ "channelId", "channelTitle", "channelHandle"?, "channelDescription"?, "thumbnailUrl"?, "subscriberCount"?, "notificationsEnabled": true }`
+  * `DELETE /youtube/subscriptions/:channelId`
+  * `PATCH /youtube/subscriptions/:channelId/preferences` -> `{ "notificationsEnabled": false }`
+* **Video Notes:** `GET /video-notes?videoId=`, `POST /video-notes` (`{ "videoId", "timestampSeconds", "content", ... }`), `PATCH / DELETE /video-notes/:noteId`
+* **Video Bookmarks:** `GET /video-bookmarks?videoId=`, `POST /video-bookmarks` (`{ "videoId", "timestampSeconds", "title", "description"?, ... }`), `PATCH / DELETE /video-bookmarks/:bookmarkId`
+
+---
+
+## 11. Domain Hosting for Group Invitation Deep Linking (`https://merasaath.com`)
+
+*(Now scoped strictly to `/join-group`; `/refer` and `/register` were removed.)*
+
+* `GET https://merasaath.com/.well-known/assetlinks.json` (Android App Links for `com.contentstream.app` with your APK SHA-256 fingerprint).
+* `GET https://merasaath.com/.well-known/apple-app-site-association` (iOS Universal Links for `9MJCRRRHQ8.com.contentstreamentegation.app`, path `/join-group*`).
+* `GET https://merasaath.com/join-group?token=...` (web fallback page when the app is not installed).
